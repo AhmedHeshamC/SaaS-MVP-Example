@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\ConferenceController;
 
 // Public auth routes
 Route::prefix('v1/auth')->group(function () {
@@ -22,9 +23,18 @@ Route::prefix('v1/auth')->middleware('auth:sanctum')->group(function () {
     Route::put('/me', [AuthController::class, 'updateProfile']);
 });
 
-// Conference routes (placeholder for FEAT-002)
+// Conference routes - public view
 Route::prefix('v1')->middleware('auth:sanctum')->group(function () {
-    Route::get('/conferences', function () {
-        return response()->json(['data' => []]);
+    Route::get('/conferences', [ConferenceController::class, 'index']);
+    Route::get('/conferences/{id}', [ConferenceController::class, 'show']);
+    Route::get('/categories', [ConferenceController::class, 'categories']);
+
+    // User's conferences (CRUD)
+    Route::prefix('my-conferences')->group(function () {
+        Route::get('/', [ConferenceController::class, 'myConferences']);
+        Route::post('/', [ConferenceController::class, 'store']);
+        Route::get('/{id}', [ConferenceController::class, 'show']);
+        Route::put('/{id}', [ConferenceController::class, 'update']);
+        Route::delete('/{id}', [ConferenceController::class, 'destroy']);
     });
 });
