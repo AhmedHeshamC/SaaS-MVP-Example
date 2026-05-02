@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\CommentController;
 use App\Http\Controllers\Api\V1\ConferenceController;
 use App\Http\Controllers\Api\V1\RsvpController;
 
@@ -43,4 +44,16 @@ Route::prefix('v1')->middleware('auth:sanctum')->group(function () {
     Route::post('/conferences/{id}/rsvp', [RsvpController::class, 'store']);
     Route::delete('/conferences/{id}/rsvp', [RsvpController::class, 'destroy']);
     Route::get('/conferences/{id}/rsvp-counts', [RsvpController::class, 'counts']);
+
+    // Comment routes
+    Route::get('/conferences/{id}/comments', [CommentController::class, 'index']);
+    Route::post('/conferences/{id}/comments', [CommentController::class, 'store']);
+    Route::put('/comments/{id}', [CommentController::class, 'update']);
+    Route::delete('/comments/{id}', [CommentController::class, 'destroy']);
+
+    // Admin moderation routes (authorization handled in controller)
+    Route::prefix('admin')->group(function () {
+        Route::put('/comments/{id}', [CommentController::class, 'update']);
+        Route::delete('/comments/{id}', [CommentController::class, 'destroy']);
+    });
 });
