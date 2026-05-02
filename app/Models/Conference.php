@@ -24,10 +24,12 @@ class Conference extends Model
         'category_id',
         'external_id',
         'source_api_id',
-        'status',
-        'is_featured',
-        'created_by',
     ];
+
+    // Protected fields (not mass-assignable):
+    // - status: Only admins can change
+    // - is_featured: Only admins can set
+    // - created_by: System-set only (prevents ownership takeover)
 
     protected function casts(): array
     {
@@ -58,6 +60,11 @@ class Conference extends Model
     public function comments(): HasMany
     {
         return $this->hasMany(Comment::class);
+    }
+
+    public function sourceApi(): BelongsTo
+    {
+        return $this->belongsTo(ApiSource::class, 'source_api_id');
     }
 
     public function scopePublished($query)

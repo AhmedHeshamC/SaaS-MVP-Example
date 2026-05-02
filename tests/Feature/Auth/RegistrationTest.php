@@ -22,11 +22,10 @@ class RegistrationTest extends TestCase
 
         $response->assertStatus(201)
             ->assertJsonStructure([
-                'data' => ['id', 'name', 'email', 'role', 'email_verified', 'created_at'],
+                'data' => ['id', 'name', 'email', 'email_verified', 'created_at'],
                 'message',
             ])
-            ->assertJsonPath('data.email', 'john@example.com')
-            ->assertJsonPath('data.role', 'user');
+            ->assertJsonPath('data.email', 'john@example.com');
 
         $this->assertDatabaseHas('users', ['email' => 'john@example.com']);
     }

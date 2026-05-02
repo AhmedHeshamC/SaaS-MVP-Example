@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\Api\V1\ApiSourceController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\CommentController;
 use App\Http\Controllers\Api\V1\ConferenceController;
@@ -27,33 +28,45 @@ Route::prefix('v1/auth')->middleware('auth:sanctum')->group(function () {
 
 // Conference routes - public view
 Route::prefix('v1')->middleware('auth:sanctum')->group(function () {
-    Route::get('/conferences', [ConferenceController::class, 'index']);
-    Route::get('/conferences/{id}', [ConferenceController::class, 'show']);
-    Route::get('/categories', [ConferenceController::class, 'categories']);
+    Route::get('/conferences', [ConferenceController::class, 'index'])->middleware('throttle:60,1');
+    Route::get('/conferences/{id}', [ConferenceController::class, 'show'])->middleware('throttle:60,1');
+    Route::get('/categories', [ConferenceController::class, 'categories'])->middleware('throttle:60,1');
 
     // User's conferences (CRUD)
     Route::prefix('my-conferences')->group(function () {
-        Route::get('/', [ConferenceController::class, 'myConferences']);
-        Route::post('/', [ConferenceController::class, 'store']);
-        Route::get('/{id}', [ConferenceController::class, 'show']);
-        Route::put('/{id}', [ConferenceController::class, 'update']);
-        Route::delete('/{id}', [ConferenceController::class, 'destroy']);
+        Route::get('/', [ConferenceController::class, 'myConferences'])->middleware('throttle:60,1');
+        Route::post('/', [ConferenceController::class, 'store'])->middleware('throttle:10,1');
+        Route::get('/{id}', [ConferenceController::class, 'show'])->middleware('throttle:60,1');
+        Route::put('/{id}', [ConferenceController::class, 'update'])->middleware('throttle:20,1');
+        Route::delete('/{id}', [ConferenceController::class, 'destroy'])->middleware('throttle:10,1');
     });
 
     // RSVP routes
-    Route::post('/conferences/{id}/rsvp', [RsvpController::class, 'store']);
-    Route::delete('/conferences/{id}/rsvp', [RsvpController::class, 'destroy']);
-    Route::get('/conferences/{id}/rsvp-counts', [RsvpController::class, 'counts']);
+    Route::post('/conferences/{id}/rsvp', [RsvpController::class, 'store'])->middleware('throttle:20,1');
+    Route::delete('/conferences/{id}/rsvp', [RsvpController::class, 'destroy'])->middleware('throttle:20,1');
+    Route::get('/conferences/{id}/rsvp-counts', [RsvpController::class, 'counts'])->middleware('throttle:60,1');
 
     // Comment routes
-    Route::get('/conferences/{id}/comments', [CommentController::class, 'index']);
-    Route::post('/conferences/{id}/comments', [CommentController::class, 'store']);
-    Route::put('/comments/{id}', [CommentController::class, 'update']);
-    Route::delete('/comments/{id}', [CommentController::class, 'destroy']);
+    Route::get('/conferences/{id}/comments', [CommentController::class, 'index'])->middleware('throttle:60,1');
+    Route::post('/conferences/{id}/comments', [CommentController::class, 'store'])->middleware('throttle:15,1');
+    Route::put('/comments/{id}', [CommentController::class, 'update'])->middleware('throttle:15,1');
+    Route::delete('/comments/{id}', [CommentController::class, 'destroy'])->middleware('throttle:10,1');
 
     // Admin moderation routes (authorization handled in controller)
     Route::prefix('admin')->group(function () {
         Route::put('/comments/{id}', [CommentController::class, 'update']);
         Route::delete('/comments/{id}', [CommentController::class, 'destroy']);
+
+        // API Source management routes
+        Route::get('/api-sources', [ApiSourceController::class, 'index']);
+        Route::post('/api-sources', [ApiSourceController::class, 'store'])->middleware('throttle:10,1');
+        Route::get('/api-sources/{apiSource}', [ApiSourceController::class, 'show']);
+        Route::put('/api-sources/{apiSource}', [ApiSourceController::class, 'update']);
+        Route::delete('/api-sources/{apiSource}', [ApiSourceController::class, 'destroy']);
+
+        // API source actions (sync is rate limited to prevent abuse)
+        Route::post('/api-sources/{apiSource}/sync', [ApiSourceController::class, 'sync'])->middleware('throttle:5,1');
+        Route::get('/api-sources/{apiSource}/sync-logs', [ApiSourceController::class, 'syncLogs']);
+        Route::post('/api-sources/{apiSource}/test', [ApiSourceController::class, 'testConnection'])->middleware('throttle:10,1');
     });
 });

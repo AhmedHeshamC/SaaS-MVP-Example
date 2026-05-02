@@ -17,12 +17,6 @@ class Comment extends Model
         'conference_id',
         'user_id',
         'parent_id',
-        'edited_at',
-        'edit_count',
-        'is_deleted',
-        'deleted_at',
-        'deleted_by',
-        'deletion_reason',
     ];
 
     protected function casts(): array

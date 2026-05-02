@@ -29,7 +29,7 @@ class LoginTest extends TestCase
                     'access_token',
                     'token_type',
                     'expires_in',
-                    'user' => ['id', 'name', 'email', 'role'],
+                    'user' => ['id', 'name', 'email', 'avatar_url'],
                 ],
             ])
             ->assertJsonPath('data.token_type', 'Bearer');
@@ -124,7 +124,9 @@ class LoginTest extends TestCase
         $response->assertStatus(200)
             ->assertJsonPath('data.name', 'John Doe')
             ->assertJsonPath('data.email', 'john@example.com')
-            ->assertJsonPath('data.role', 'user');
+            ->assertJsonStructure([
+                'data' => ['id', 'name', 'email', 'avatar_url', 'email_verified', 'created_at'],
+            ]);
     }
 
     public function test_authenticated_user_can_update_profile(): void

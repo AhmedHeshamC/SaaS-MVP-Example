@@ -20,8 +20,18 @@ class User extends Authenticatable
     use HasApiTokens, HasFactory, HasRoles, HasUuids, Notifiable, SoftDeletes;
 
     #[Fillable(['name', 'email', 'password', 'avatar_url', 'github_id', 'github_token', 'role'])]
-    #[Hidden(['password', 'remember_token', 'github_token'])]
     protected $fillable = ['name', 'email', 'password', 'avatar_url', 'github_id', 'github_token', 'role'];
+
+    protected $hidden = [
+        'password',
+        'remember_token',
+        'github_token',
+        'role',
+        'failed_login_attempts',
+        'locked_until',
+        'github_id',
+        'last_login_at',
+    ];
 
     protected function casts(): array
     {

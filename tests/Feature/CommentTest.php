@@ -168,7 +168,8 @@ class CommentTest extends TestCase
             ->forConference($this->conference)
             ->create();
 
-        $comment->update(['is_deleted' => true]);
+        $comment->is_deleted = true;
+        $comment->save();
 
         $response = $this->actingAs($this->user, 'sanctum')
             ->getJson("/api/v1/conferences/{$this->conference->id}/comments");

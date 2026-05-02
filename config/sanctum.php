@@ -47,7 +47,7 @@ return [
     |
     */
 
-    'expiration' => null,
+    'expiration' => env('SANCTUM_EXPIRATION', 120), // 2 hours for security
 
     /*
     |--------------------------------------------------------------------------

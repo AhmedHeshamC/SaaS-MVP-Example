@@ -215,14 +215,23 @@ class RsvpTest extends TestCase
     {
         $conference = Conference::factory()->published()->create();
 
-        Cache::shouldReceive('remember')->once()->andReturn([
-            'going' => 3,
-            'interested' => 1,
-            'not_going' => 0,
-            'total_responses' => 4,
-        ]);
+        // Clear any existing cache
+        Cache::forget("conference:{$conference->id}:rsvp-counts");
 
-        $this->actingAs($this->user, 'sanctum')
+        // First call - cache miss, populates cache
+        $response = $this->actingAs($this->user, 'sanctum')
             ->getJson("/api/v1/conferences/{$conference->id}/rsvp-counts");
+
+        $response->assertStatus(200);
+
+        // Verify cache key was set
+        $this->assertNotNull(Cache::get("conference:{$conference->id}:rsvp-counts"));
+
+        // Second call - should return cached data
+        $response2 = $this->actingAs($this->user, 'sanctum')
+            ->getJson("/api/v1/conferences/{$conference->id}/rsvp-counts");
+
+        $response2->assertStatus(200)
+            ->assertJsonPath('data.counts.total_responses', 0);
     }
 }

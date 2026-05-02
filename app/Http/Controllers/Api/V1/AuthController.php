@@ -29,7 +29,6 @@ class AuthController extends Controller
                 'id' => $user->id,
                 'name' => $user->name,
                 'email' => $user->email,
-                'role' => $user->role,
                 'email_verified' => false,
                 'created_at' => $user->created_at->toIso8601String(),
             ],
@@ -78,16 +77,18 @@ class AuthController extends Controller
 
         $token = Auth::user()->createToken('auth-token')->plainTextToken;
 
+        $expirationMinutes = config('sanctum.expiration', 120);
+        $expiresInSeconds = $expirationMinutes * 60;
+
         return response()->json([
             'data' => [
                 'access_token' => $token,
                 'token_type' => 'Bearer',
-                'expires_in' => 3600,
+                'expires_in' => $expiresInSeconds,
                 'user' => [
                     'id' => Auth::user()->id,
                     'name' => Auth::user()->name,
                     'email' => Auth::user()->email,
-                    'role' => Auth::user()->role,
                     'avatar_url' => Auth::user()->avatar_url,
                 ],
             ],
@@ -108,9 +109,9 @@ class AuthController extends Controller
                 'id' => $user->id,
                 'name' => $user->name,
                 'email' => $user->email,
-                'role' => $user->role,
                 'avatar_url' => $user->avatar_url,
                 'email_verified' => $user->email_verified_at !== null,
+                'created_at' => $user->created_at->toIso8601String(),
             ],
         ]);
     }
@@ -129,7 +130,6 @@ class AuthController extends Controller
                 'id' => $request->user()->id,
                 'name' => $request->user()->name,
                 'email' => $request->user()->email,
-                'role' => $request->user()->role,
                 'avatar_url' => $request->user()->avatar_url,
             ],
         ]);
@@ -147,13 +147,16 @@ class AuthController extends Controller
         }
 
         $request->validate([
-            'email' => ['required', 'string', 'email'],
+            'email' => ['required', 'string', 'email', 'max:255'],
         ]);
 
         $user = User::where('email', $request->email)->first();
 
-        // Always return success to prevent email enumeration
+        // Apply rate limit before proceeding
         RateLimiter::hit($key, 3600);
+
+        // Add constant-time delay to prevent timing enumeration
+        usleep(random_int(100000, 300000)); // 100-300ms random delay
 
         if (!$user) {
             return response()->json([
@@ -161,9 +164,25 @@ class AuthController extends Controller
             ]);
         }
 
-        // TODO: Send actual email via Mailgun
-        // For now, generate token and log it
+        // Delete any existing tokens for this email
+        \DB::table('password_reset_tokens')
+            ->where('email', $user->email)
+            ->delete();
+
+        // Generate and store token (store as plaintext, verified with hash_equals)
         $token = Str::random(64);
+
+        \DB::table('password_reset_tokens')->insert([
+            'email' => $user->email,
+            'token' => $token,
+            'created_at' => now(),
+        ]);
+
+        // TODO: Send actual email via Mailgun with reset link
+        // SECURITY: Never log password reset tokens in production
+        \Log::info('Password reset requested', [
+            'email' => $user->email,
+        ]);
 
         return response()->json([
             'message' => 'If that email exists, a reset link has been sent.',
@@ -173,12 +192,13 @@ class AuthController extends Controller
     public function resetPassword(Request $request): JsonResponse
     {
         $request->validate([
-            'email' => ['required', 'string', 'email'],
-            'token' => ['required', 'string'],
+            'email' => ['required', 'string', 'email', 'max:255'],
+            'token' => ['required', 'string', 'max:255'],
             'password' => [
                 'required',
                 'string',
                 'min:12',
+                'max:100',
                 'confirmed',
                 'regex:/[A-Z]/',
                 'regex:/[a-z]/',
@@ -187,9 +207,19 @@ class AuthController extends Controller
             ],
         ]);
 
+        // Find user first
+        $user = User::where('email', $request->email)->first();
+        if (!$user) {
+            // Use same error as invalid token to prevent enumeration
+            throw ValidationException::withMessages([
+                'token' => ['Invalid or expired reset token.'],
+            ]);
+        }
+
+        // Find valid token
         $tokenData = \DB::table('password_reset_tokens')
             ->where('email', $request->email)
-            ->where('token', Hash::make($request->token))
+            ->where('created_at', '>', now()->subHour())
             ->first();
 
         if (!$tokenData) {
@@ -198,32 +228,27 @@ class AuthController extends Controller
             ]);
         }
 
-        $user = User::where('email', $request->email)->first();
-        if (!$user) {
+        // Verify token using timing-safe comparison
+        if (!hash_equals($tokenData->token, $request->token)) {
             throw ValidationException::withMessages([
-                'email' => ['No user found with this email.'],
+                'token' => ['Invalid or expired reset token.'],
             ]);
         }
 
-        // Check token age (1 hour max)
-        if ($tokenData->created_at->diffInMinutes(now()) > 60) {
-            \DB::table('password_reset_tokens')
-                ->where('email', $request->email)
-                ->delete();
-            throw ValidationException::withMessages([
-                'token' => ['Reset token has expired. Please request a new one.'],
-            ]);
-        }
-
-        $user->password = Hash::make($request->password);
-        $user->save();
-
+        // Delete token FIRST (prevent reuse) - before any password operation
         \DB::table('password_reset_tokens')
             ->where('email', $request->email)
             ->delete();
 
+        // Change password
+        $user->password = Hash::make($request->password);
+        $user->save();
+
+        // Revoke all existing tokens for security
+        $user->tokens()->delete();
+
         return response()->json([
-            'message' => 'Password reset successful. You can now login.',
+            'message' => 'Password reset successful. Please login with your new password.',
         ]);
     }
 

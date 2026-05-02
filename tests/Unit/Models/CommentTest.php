@@ -89,10 +89,9 @@ class CommentTest extends TestCase
             'user_id' => $user->id,
         ]);
 
-        $comment->update([
-            'edited_at' => now(),
-            'edit_count' => 1,
-        ]);
+        $comment->edited_at = now();
+        $comment->edit_count = 1;
+        $comment->save();
 
         $this->assertEquals(1, $comment->edit_count);
         $this->assertNotNull($comment->edited_at);
@@ -108,10 +107,9 @@ class CommentTest extends TestCase
             ->forConference($conference)
             ->create();
 
-        $comment->update([
-            'is_deleted' => true,
-            'deleted_at' => now(),
-        ]);
+        $comment->is_deleted = true;
+        $comment->deleted_at = now();
+        $comment->save();
 
         $this->assertTrue($comment->is_deleted);
         $this->assertNotNull($comment->deleted_at);
@@ -128,7 +126,8 @@ class CommentTest extends TestCase
             ->create();
 
         $commentId = $comment->id;
-        $comment->update(['is_deleted' => true]);
+        $comment->is_deleted = true;
+        $comment->save();
 
         $this->assertDatabaseHas('comments', ['id' => $commentId]);
     }

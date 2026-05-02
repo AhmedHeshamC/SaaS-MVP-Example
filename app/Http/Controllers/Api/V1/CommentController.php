@@ -64,11 +64,18 @@ class CommentController extends Controller
             'content' => ['required', 'string', 'min:1', 'max:2000'],
         ]);
 
-        // Sanitize: strip all HTML tags
-        $validated['content'] = strip_tags($validated['content']);
+        // Sanitize: strip all HTML tags AND escape special characters
+        $cleanContent = strip_tags($validated['content']);
+        $cleanContent = htmlspecialchars($cleanContent, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+        // Additional safety: remove any remaining suspicious patterns
+        $cleanContent = preg_replace('/javascript:/i', '', $cleanContent);
+        $cleanContent = preg_replace('/data:/i', '', $cleanContent);
+        $cleanContent = preg_replace('/vbscript:/i', '', $cleanContent);
+        $cleanContent = preg_replace('/on\w+\s*=/i', '', $cleanContent);
 
         $comment = Comment::create([
-            'content' => $validated['content'],
+            'content' => $cleanContent,
             'conference_id' => $conference->id,
             'user_id' => $request->user()->id,
         ]);
@@ -106,17 +113,23 @@ class CommentController extends Controller
             'content' => ['required', 'string', 'min:1', 'max:2000'],
         ]);
 
-        // Sanitize: strip all HTML tags
-        $validated['content'] = strip_tags($validated['content']);
+        // Sanitize: strip all HTML tags AND escape special characters
+        $cleanContent = strip_tags($validated['content']);
+        $cleanContent = htmlspecialchars($cleanContent, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+        // Additional safety: remove any remaining suspicious patterns
+        $cleanContent = preg_replace('/javascript:/i', '', $cleanContent);
+        $cleanContent = preg_replace('/data:/i', '', $cleanContent);
+        $cleanContent = preg_replace('/vbscript:/i', '', $cleanContent);
+        $cleanContent = preg_replace('/on\w+\s*=/i', '', $cleanContent);
 
         $previousContent = $comment->content;
         $isAdminAction = $comment->canBeModeratedBy($request->user());
 
-        $comment->update([
-            'content' => $validated['content'],
-            'edited_at' => now(),
-            'edit_count' => $comment->edit_count + 1,
-        ]);
+        $comment->content = $cleanContent;
+        $comment->edited_at = now();
+        $comment->edit_count = $comment->edit_count + 1;
+        $comment->save();
 
         // Log admin moderation
         if ($isAdminAction) {
@@ -160,11 +173,10 @@ class CommentController extends Controller
             return response()->json(['error' => 'Forbidden'], 403);
         }
 
-        $comment->update([
-            'is_deleted' => true,
-            'deleted_at' => now(),
-            'deleted_by' => $request->user()->id,
-        ]);
+        $comment->is_deleted = true;
+        $comment->deleted_at = now();
+        $comment->deleted_by = $request->user()->id;
+        $comment->save();
 
         // Log admin moderation
         if ($isAdminAction && $comment->deleted_by) {
