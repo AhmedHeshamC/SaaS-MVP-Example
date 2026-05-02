@@ -3,6 +3,7 @@
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\ConferenceController;
+use App\Http\Controllers\Api\V1\RsvpController;
 
 // Public auth routes
 Route::prefix('v1/auth')->group(function () {
@@ -37,4 +38,9 @@ Route::prefix('v1')->middleware('auth:sanctum')->group(function () {
         Route::put('/{id}', [ConferenceController::class, 'update']);
         Route::delete('/{id}', [ConferenceController::class, 'destroy']);
     });
+
+    // RSVP routes
+    Route::post('/conferences/{id}/rsvp', [RsvpController::class, 'store']);
+    Route::delete('/conferences/{id}/rsvp', [RsvpController::class, 'destroy']);
+    Route::get('/conferences/{id}/rsvp-counts', [RsvpController::class, 'counts']);
 });

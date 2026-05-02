@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
@@ -65,5 +66,12 @@ class User extends Authenticatable
         $this->failed_login_attempts = 0;
         $this->locked_until = null;
         $this->save();
+    }
+
+    public function conferences(): BelongsToMany
+    {
+        return $this->belongsToMany(Conference::class, 'user_conferences')
+            ->withPivot('rsvp_status', 'personal_notes', 'is_archived')
+            ->withTimestamps();
     }
 }
