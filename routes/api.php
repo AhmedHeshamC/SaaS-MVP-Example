@@ -16,7 +16,7 @@ Route::prefix('v1/auth')->group(function () {
 
     // GitHub OAuth
     Route::get('/github/redirect', [AuthController::class, 'githubRedirect']);
-    Route::get('/github/callback', [AuthController::class, 'githubCallback']);
+    Route::post('/github/callback', [AuthController::class, 'githubCallback']);
 });
 
 // Protected auth routes

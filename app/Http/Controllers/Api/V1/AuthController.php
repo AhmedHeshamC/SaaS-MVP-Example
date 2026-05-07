@@ -8,9 +8,11 @@ use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
@@ -254,28 +256,152 @@ class AuthController extends Controller
 
     public function githubRedirect(): JsonResponse
     {
-        $state = bin2hex(random_bytes(16));
+        if (!config('services.github.client_id')) {
+            return response()->json([
+                'error' => 'GitHub OAuth is not configured. Please set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET.',
+            ], 500);
+        }
 
-        // In production, redirect to GitHub OAuth with state parameter
+        $state = Str::random(40);
+
         return response()->json([
-            'redirect_url' => 'https://github.com/login/oauth/authorize?client_id='
-                . config('services.github.client_id') . '&scope=read:user,user:email&state=' . $state,
-            'state' => $state, // Client stores this for callback verification
+            'redirect_url' => 'https://github.com/login/oauth/authorize?'
+                . http_build_query([
+                    'client_id' => config('services.github.client_id'),
+                    'redirect_uri' => config('services.github.redirect'),
+                    'scope' => 'read:user,user:email',
+                    'state' => $state,
+                ]),
+            'state' => $state,
         ]);
     }
 
     public function githubCallback(Request $request): JsonResponse
     {
-        // Validate state parameter (passed from client storage)
-        $state = $request->input('state');
-        if (!$state) {
-            return response()->json(['error' => 'Missing OAuth state parameter'], 400);
+        $request->validate([
+            'code' => ['required', 'string'],
+            'state' => ['required', 'string'],
+        ]);
+
+        if (!config('services.github.client_id') || !config('services.github.client_secret')) {
+            return response()->json([
+                'error' => 'GitHub OAuth is not configured.',
+            ], 500);
         }
 
-        // TODO: Exchange code for token, fetch user from GitHub API
-        // Full integration requires GitHub API credentials
-        return response()->json([
-            'message' => 'GitHub OAuth callback received. Full integration pending.',
-        ]);
+        try {
+            $response = Http::asForm()->post('https://github.com/login/oauth/access_token', [
+                'client_id' => config('services.github.client_id'),
+                'client_secret' => config('services.github.client_secret'),
+                'code' => $request->code,
+                'redirect_uri' => config('services.github.redirect'),
+            ]);
+
+            if (!$response->successful()) {
+                Log::error('GitHub OAuth token exchange failed', [
+                    'status' => $response->status(),
+                    'body' => $response->body(),
+                ]);
+                return response()->json(['error' => 'Failed to exchange authorization code'], 400);
+            }
+
+            parse_str($response->body(), $tokenData);
+            if (!isset($tokenData['access_token'])) {
+                Log::error('GitHub OAuth token response missing access_token', [
+                    'response' => $tokenData,
+                ]);
+                return response()->json(['error' => 'Invalid token response from GitHub'], 400);
+            }
+
+            $accessToken = $tokenData['access_token'];
+
+            $githubUserResponse = Http::withToken($accessToken)
+                ->accept('application/vnd.github+json')
+                ->get('https://api.github.com/user');
+
+            if (!$githubUserResponse->successful()) {
+                Log::error('GitHub API user fetch failed', [
+                    'status' => $githubUserResponse->status(),
+                ]);
+                return response()->json(['error' => 'Failed to fetch user from GitHub'], 400);
+            }
+
+            $githubUser = $githubUserResponse->json();
+
+            $githubEmailsResponse = Http::withToken($accessToken)
+                ->accept('application/vnd.github+json')
+                ->get('https://api.github.com/user/emails');
+
+            $email = null;
+            $emailVerified = false;
+
+            if ($githubEmailsResponse->successful()) {
+                $emails = $githubEmailsResponse->json();
+                $primaryEmail = collect($emails)->firstWhere('primary', true);
+                if ($primaryEmail) {
+                    $email = $primaryEmail['email'];
+                    $emailVerified = $primaryEmail['verified'] ?? false;
+                }
+            }
+
+            if (!$email && isset($githubUser['email'])) {
+                $email = $githubUser['email'];
+            }
+
+            if (!$email) {
+                return response()->json([
+                    'error' => 'GitHub account must have a public email address',
+                ], 400);
+            }
+
+            $user = User::where('email', $email)->first();
+
+            if (!$user) {
+                $username = $githubUser['login'] ?? 'github_user';
+                $name = $githubUser['name'] ?? $username;
+                $avatarUrl = $githubUser['avatar_url'] ?? null;
+
+                $user = User::create([
+                    'name' => $name,
+                    'email' => $email,
+                    'password' => Hash::make(Str::random(32)),
+                    'avatar_url' => $avatarUrl,
+                    'role' => 'user',
+                    'email_verified_at' => $emailVerified ? now() : null,
+                ]);
+            } elseif ($emailVerified && !$user->email_verified_at) {
+                $user->email_verified_at = now();
+                $user->save();
+            }
+
+            $token = $user->createToken('github-auth')->plainTextToken;
+
+            $expirationMinutes = config('sanctum.expiration', 120);
+            $expiresInSeconds = $expirationMinutes * 60;
+
+            return response()->json([
+                'data' => [
+                    'access_token' => $token,
+                    'token_type' => 'Bearer',
+                    'expires_in' => $expiresInSeconds,
+                    'user' => [
+                        'id' => $user->id,
+                        'name' => $user->name,
+                        'email' => $user->email,
+                        'avatar_url' => $user->avatar_url,
+                        'email_verified' => $user->email_verified_at !== null,
+                    ],
+                ],
+            ]);
+
+        } catch (\Exception $e) {
+            Log::error('GitHub OAuth error', [
+                'message' => $e->getMessage(),
+                'trace' => $e->getTraceAsString(),
+            ]);
+            return response()->json([
+                'error' => 'An error occurred during GitHub authentication.',
+            ], 500);
+        }
     }
 }
